@@ -5,7 +5,7 @@ COMPOSE ?= docker compose
 LOCAL_ENV = ROLL_NO=$${ROLL_NO:-23I-0652} DATA_MODE=offline EVIDENCE_PATH=runtime/evidence \
             MODELS_PATH=runtime/models MLFLOW_TRACKING_URI=file:./runtime/mlruns DATASET_PATH=data/nvda.csv
 
-.PHONY: help test train test-local train-local train-v1-local select-model data
+.PHONY: help test train test-local train-local train-v1-local select-model data mock-local
 
 help:
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -33,3 +33,6 @@ train-v1-local: ## train on DVC snapshot v1 (initial training snapshot)
 
 select-model: data ## walk-forward comparison of candidate models -> evidence/model_selection.json
 	uv run python scripts/model_selection.py data/nvda.csv evidence/model_selection.json
+
+mock-local: data ## run the central-API mock on http://127.0.0.1:8080 (token dev-token, session mock-01)
+	MOCK_DATASET=data/nvda.csv uv run uvicorn mock_server.app:app --host 127.0.0.1 --port 8080
