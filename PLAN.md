@@ -269,3 +269,4 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | 5 Central API client + mock | done | Mock is standalone (no agent imports) and injects every contract failure case; mock Dockerfile deferred to step 8 (Docker unavailable in WSL). Workflow back to committing straight to main. |
 | 6 Agent loop | done | Live run against the mock exposed a SQLite locking bug (missed event) and outbox backoff falling behind; both fixed with regression tests. Agent state moved to its own `agent.db`. |
 | Plan change (before 7) | planned | Instructor allows providing the API connection through a page of the deployment; we add a setup modal on port 8000 alongside `.env` (Phase 7). |
+| 7 Student API + metrics + setup page | done | Metrics read from agent.db at scrape time (survive restarts). Setup modal: saved connection wins on restart, replay only. Connection switch replaces the agent instead of `Agent.reconfigure` (no thread races). |

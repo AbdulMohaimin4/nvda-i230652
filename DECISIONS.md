@@ -309,3 +309,67 @@ fields and point to the full local record. Numpy values and NaN are converted to
 | Live run: 18 of 45 evidence envelopes expired at a short cutoff | any transient failure made the outbox back off exponentially even when the same pass delivered other envelopes | back off only when nothing got through; cap 10 s. Re-run: 37/37 delivered under 20 % injected failures |
 | Test: abstention rejected with 422 | abstention cited the production model, trained after the event's as_of | models trained after as_of are neither served nor cited |
 | Mock reported a missed event only after the next bar was released | report used released bars instead of the event window | an event counts as missed once its OPEN window has ended |
+
+## 7. Student API, metrics and the connection setup page
+
+### 7.1 Endpoints (port 8000)
+`/health`, `/ready`, `/prediction/latest`, `/agent/status`, `/metrics` as the contract lists them (module
+docstring of `nvda/api/app.py`). The agent runs as a thread started by the FastAPI lifespan, so
+`docker compose up` alone starts the listener. `/ready` is 200 when a model can serve (production, or the
+baseline fallback) and the configuration is usable; replay without a connection is 503. `/health` answers
+even when the settings cannot be loaded at all (roll_no from the raw environment, or null).
+`/prediction/latest` returns the last attempted envelope (in offline mode the local prediction), 404 before
+the first. `state`/`last_action` strings are documented in `nvda/agent/loop.py`.
+
+### 7.2 Metrics come from the database, not from process memory
+A custom Prometheus collector reads `agent.db` (counters, submissions, labels, outbox) and the registry at
+scrape time. Counters survive container restarts with no restore step, and the API cannot disagree with what
+the agent recorded. Every series is exposed (as 0) before the first event. The latency histogram is rebuilt
+from each submission's persisted `latency_seconds`; buckets 0.05 s to 120 s (processing normally takes
+0.1 to 0.3 s; the deadline is minutes away).
+Extras: `nvda_agent_state{state}`, `nvda_ready`, `nvda_model_info{version,kind,trained_through}`,
+`nvda_drift_ks_statistic`, `nvda_drift_min_p_value`, `nvda_rolling_brier{predictor}`, `nvda_matured_labels`,
+`nvda_last_event_age_seconds`, `nvda_evidence_outbox{status}`, `nvda_poll_failures_total`,
+`nvda_fetch_mismatches_total`, `nvda_drift_alerts_total`, `nvda_evidence_accepted_total`,
+`nvda_evidence_failures_total`. Values that do not exist yet are NaN, not 0, so a dashboard does not
+show a fake Brier of 0.
+Rejected: prometheus_client counters incremented in the loop (lost on restart, needs a restore step and
+can double-count).
+
+### 7.3 Connection setup page (user decisions, 2026-12-05)
+* `GET /` shows the status and, in replay mode, a modal for **API URL, token and session ID**. It opens by
+  itself in CONFIG_ERROR, AUTH_ERROR and SESSION_MISMATCH; "Change connection" opens it any time.
+  Values from `.env` are pre-filled; the token is never sent back (a blank token keeps the current one).
+* `POST /setup/connection` checks the URL format (http(s), no `/v1`), calls `GET /v1/session` with the token
+  (401/403 → "token rejected", transport/5xx → "unreachable") and requires the server's session ID to equal
+  the one given. Only then is it saved to `<EVIDENCE_PATH>/connection.json` (mode 600) and used.
+* **Saved values win over `.env` on restart** (user's choice). "Use .env values" (`DELETE
+  /setup/connection`) deletes the file and goes back to `.env`. `connection.json` is gitignored and must be
+  left out of any evidence export.
+* Only active with `DATA_MODE=replay`. An offline deployment answers 409 and keeps running offline (user:
+  default; an offline→replay switch from the page can be added later).
+* Port 8000 is published on `127.0.0.1` by default (compose, step 8) because the page is unauthenticated;
+  `API_BIND=0.0.0.0` in `.env` only if the instructor must open it from another machine (user accepted).
+* `.env` remains the automatic path: complete credentials start the listener with no clicks.
+* The page changes connection settings only; the frozen policy is not reachable from it.
+
+### 7.4 Switching connection: replace the agent, do not mutate it
+The plan said `Agent.reconfigure(...)`. Built instead: `AgentSupervisor` stops the old agent completely
+(`Agent.close()`: poll thread, outbox thread, background retrain, then closes its SQLite handles) and starts
+a new `Agent` on the same EVIDENCE_PATH/MODELS_PATH. All state is on disk, so the new agent continues from
+the same submissions, labels, counters, outbox and history. Reason: an in-place change would have to swap
+the client under a running poll loop, outbox and retrain thread; replacing the object has no such races.
+If the old agent cannot stop within 60 s (e.g. a submission still retrying), the switch answers 409
+"try again", because two agents must never decide the same event.
+
+### 7.5 Debugging log
+| Problem | Cause | Fix |
+|---|---|---|
+| Test could not find `nvda_prediction_latency_seconds_bucket` | histogram buckets always carry an `le` label | test looks for the `le="+Inf"` series |
+| Ruff F811 in `tests/test_api.py` | helper parameters named `world` shadowed the imported fixture | renamed the helper parameters |
+
+Live check (real uvicorn mock + `python -m nvda.api`, replay with an empty `.env`): CONFIG_ERROR and
+`/ready` 503 → wrong token rejected (401, nothing saved) → correct values saved (mode 600) → 3 events,
+0 missed, the null-close event abstained as INVALID_DATA, 16/16 evidence accepted → API restarted with the
+same empty `.env`: the saved connection was used, counters unchanged. The token appeared in no log or
+evidence file except `connection.json`.
