@@ -359,7 +359,7 @@ class MockSession:
                 "events_total": self.cfg.events, "requests": self.requests,
                 "scenarios": {str(k): sorted(v) for k, v in self.cfg.scenarios.items()},
                 "predictions": rows, "missed": [self.event_id(i) for i in range(1, self.cfg.events + 1)
-                                                if self.released > i and not any(
+                                                if self.step > 2 * i - 1 and not any(  # window over
                                                     r["event_id"] == self.event_id(i) for r in rows)],
                 "evidence_total": len(self.evidence), "evidence_by_action": actions}
 
