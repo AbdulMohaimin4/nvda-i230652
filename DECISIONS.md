@@ -373,3 +373,57 @@ Live check (real uvicorn mock + `python -m nvda.api`, replay with an empty `.env
 0 missed, the null-close event abstained as INVALID_DATA, 16/16 evidence accepted → API restarted with the
 same empty `.env`: the saved connection was used, counters unchanged. The token appeared in no log or
 evidence file except `connection.json`.
+
+## 8. Containers and Compose
+
+### 8.1 Services and state
+`compose.yaml`: `app` (agent + API, port 8000), `mlflow` (ghcr.io/mlflow/mlflow:v2.19.0, SQLite backend,
+artifacts served by the tracking server so the app needs no shared artifact folder) and `mock-market` (profile
+`mock`, development only). Prometheus, Alertmanager and Grafana join in step 9 together with their
+configuration. Named volumes `evidence`, `models`, `mlflow` hold all state; `docker compose down` keeps them
+(checked: after down/up the agent served `nvda-v2` with its history, counters and submissions intact).
+`restart: unless-stopped` everywhere; the app waits for MLflow to be healthy so the bootstrap run is tracked
+(tracking never blocks or fails the agent if MLflow is down later).
+Ports: app on `${API_BIND:-127.0.0.1}:8000` (decision 7.3), MLflow UI on `127.0.0.1:${MLFLOW_PORT:-5000}`,
+mock on `127.0.0.1:8080`. Containers talk over the Compose network (`http://mlflow:5000`,
+`http://mock-market:8080`).
+
+### 8.2 Image
+`python:3.12-slim` + uv (same version as the lock file's), `uv sync --locked --no-dev --group test`: runtime
+dependencies plus pytest so `make test` runs inside the deployment, but no DVC (a new `test` dependency
+group; `dev` includes it and adds DVC for the host). Runs as non-root `app` (uid 10001), including
+`docker compose exec`, so `make train` never leaves root-owned files in the volumes. Health check on `/health`.
+`.dockerignore` keeps `.env`, `.git`, local state, the raw multi-ticker CSV and the docs out of the build
+context.
+
+### 8.3 Dataset in a fresh clone
+`data/nvda.csv` is DVC-tracked, so a fresh clone does not have it and `docker compose up` must still work.
+Both images restore it at build time from the packaged DVC remote (`scripts/restore_dataset.py`, standard
+library only: md5 from `data/nvda.csv.dvc`, copy from `dvc-storage/`, md5 checked, build fails on mismatch).
+`./data` is mounted read-only at `/data` (DATASET_PATH=/data/nvda.csv); only if nothing is there does the
+app use the packaged copy (`DATASET_FALLBACK=/app/data/nvda.csv`, `Settings.dataset_file`), which is the
+same DVC version. Rejected: restoring into the bind mount at start (needs root to write to the host
+folder) and requiring `dvc pull` before `docker compose up` (a manual step the spec does not allow).
+
+### 8.4 Model reload across processes
+`make train` runs `python -m nvda.train` in a second process next to the agent. The agent's registry cached
+its production model and never looked at the pointer again, so the new model would only be served after a
+restart. `Registry.current()` now re-reads the small `production.json` on every call and loads (and
+hash-checks) the artifact only when the pointer changed. The comparison uses version **and** sha256: training
+twice on the same data gives byte-identical artifacts, and comparing the hash alone kept reporting the old
+version (found by the regression test).
+
+### 8.5 Debugging log
+| Problem | Cause | Fix |
+|---|---|---|
+| `SLACK_WEBHOOK_URL` inside the container was the text of a comment | `.env.example` had `KEY=   # comment`; Compose takes the comment as the value when the value is empty | every comment on its own line, with a warning at the top of `.env.example` |
+| Containerised mock session: `evt-0001` missed | after a failed session poll the agent waited POLL_SECONDS (5 s) instead of the server's `poll_seconds` (1 s); three injected 503s outlasted the 8 s window | the server's interval is remembered and paces retries too (Retry-After still wins if longer); regression test. Re-run: 4/4 events, 0 missed with 5 poll failures |
+| `make train` promoted `nvda-v2`, but the API kept showing `nvda-v1` | registry cached the production handle (8.4) | pointer re-read on every call; test fails on the old code |
+| Regression test for 8.4 passed on the old code at first | the agent's registry had no model loaded yet, so it re-read the pointer anyway | test now loads v1 first, then promotes v2 from another registry |
+| Log noise: MLflow git warning, one httpx line per request | no git in the image; httpx logs at INFO | `GIT_PYTHON_REFRESH=quiet`; httpx logger at WARNING |
+
+Checks run: image build; offline boot (bootstrap trained and promoted, run with 30 metrics + artifacts in
+the MLflow server); `make test` in the container (186 passed); `make train` in the container (promoted,
+served live without restart); `docker compose down` + `up` (state kept); replay against the containerised
+mock in a separate Compose project with its own volumes (removed afterwards, so no mock submissions are
+in the real evidence volume).
