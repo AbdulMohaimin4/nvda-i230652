@@ -1,0 +1,261 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "links": [],
+  "panels": [
+    {
+      "title": "Agent State",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "expr": "nvda_agent_state == 1",
+          "legendFormat": "{{state}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "mappings": [], "thresholds": { "steps": [{ "color": "green", "value": null }] } }
+      }
+    },
+    {
+      "title": "Model Served",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        {
+          "expr": "nvda_model_info",
+          "legendFormat": "{{version}} ({{kind}})"
+        }
+      ]
+    },
+    {
+      "title": "Ready",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "expr": "nvda_ready",
+          "legendFormat": "ready"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "NOT READY", "color": "red" }, "1": { "text": "READY", "color": "green" } } }
+          ]
+        }
+      }
+    },
+    {
+      "title": "Drift Detected",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 3, "x": 15, "y": 0 },
+      "targets": [
+        {
+          "expr": "nvda_drift_detected",
+          "legendFormat": "drift"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "NO DRIFT", "color": "green" }, "1": { "text": "DRIFT", "color": "red" } } }
+          ]
+        }
+      }
+    },
+    {
+      "title": "Predictions Accepted",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        {
+          "expr": "nvda_predictions_total",
+          "legendFormat": "{{status}}"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 } }
+      }
+    },
+    {
+      "title": "Submission Failures",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 4 },
+      "targets": [
+        {
+          "expr": "nvda_submission_failures_total",
+          "legendFormat": "failures"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 }, "color": { "mode": "fixed", "fixedColor": "red" } }
+      }
+    },
+    {
+      "title": "Poll & Fetch Errors",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 4 },
+      "targets": [
+        {
+          "expr": "nvda_poll_failures_total",
+          "legendFormat": "poll failures"
+        },
+        {
+          "expr": "nvda_fetch_mismatches_total",
+          "legendFormat": "fetch mismatches"
+        }
+      ]
+    },
+    {
+      "title": "Data Validation Failures",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        {
+          "expr": "nvda_data_validation_failures_total",
+          "legendFormat": "validation failures"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "drawStyle": "line", "fillOpacity": 10 }, "color": { "mode": "fixed", "fixedColor": "orange" } }
+      }
+    },
+    {
+      "title": "Drift KS Statistic",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 12 },
+      "targets": [
+        {
+          "expr": "nvda_drift_ks_statistic",
+          "legendFormat": "max KS"
+        },
+        {
+          "expr": "nvda_drift_min_p_value",
+          "legendFormat": "min p-value"
+        }
+      ]
+    },
+    {
+      "title": "Drift Alerts Total",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 12 },
+      "targets": [
+        {
+          "expr": "nvda_drift_alerts_total",
+          "legendFormat": "drift alerts"
+        }
+      ]
+    },
+    {
+      "title": "Prediction Latency (p50 / p90 / p99)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.5, rate(nvda_prediction_latency_seconds_bucket[5m]))",
+          "legendFormat": "p50"
+        },
+        {
+          "expr": "histogram_quantile(0.9, rate(nvda_prediction_latency_seconds_bucket[5m]))",
+          "legendFormat": "p90"
+        },
+        {
+          "expr": "histogram_quantile(0.99, rate(nvda_prediction_latency_seconds_bucket[5m]))",
+          "legendFormat": "p99"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s", "custom": { "drawStyle": "line", "fillOpacity": 10 } }
+      }
+    },
+    {
+      "title": "Rolling Brier Score",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 20 },
+      "targets": [
+        {
+          "expr": "nvda_rolling_brier{predictor=\"model\"}",
+          "legendFormat": "model"
+        },
+        {
+          "expr": "nvda_rolling_brier{predictor=\"baseline\"}",
+          "legendFormat": "baseline"
+        }
+      ]
+    },
+    {
+      "title": "Matured Labels",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 20 },
+      "targets": [
+        {
+          "expr": "nvda_matured_labels",
+          "legendFormat": "matured"
+        }
+      ]
+    },
+    {
+      "title": "Last Event Age",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 24 },
+      "targets": [
+        {
+          "expr": "nvda_last_event_age_seconds",
+          "legendFormat": "age"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "s" }
+      }
+    },
+    {
+      "title": "Model Retrains",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "targets": [
+        {
+          "expr": "nvda_model_retrains_total",
+          "legendFormat": "{{outcome}}"
+        }
+      ]
+    },
+    {
+      "title": "Evidence Outbox",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 12, "y": 28 },
+      "targets": [
+        {
+          "expr": "nvda_evidence_outbox",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "title": "Evidence Delivery",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 6, "x": 18, "y": 28 },
+      "targets": [
+        {
+          "expr": "nvda_evidence_accepted_total",
+          "legendFormat": "accepted"
+        },
+        {
+          "expr": "nvda_evidence_failures_total",
+          "legendFormat": "failures"
+        }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["nvda"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "browser",
+  "title": "NVDA Market Intelligence",
+  "uid": "nvda-dashboard",
+  "version": 1
+}

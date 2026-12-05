@@ -1,0 +1,38 @@
+groups:
+  - name: nvda-alerts
+    rules:
+      - alert: DataValidationFailures
+        expr: rate(nvda_data_validation_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Data validation failures detected"
+          description: "The agent received snapshots with invalid bars ({{ $value | printf \"%.2f\" }}/s)."
+
+      - alert: DriftDetected
+        expr: nvda_drift_detected == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Drift detected"
+          description: "Data or performance drift is active; a retrain has been requested."
+
+      - alert: SubmissionFailures
+        expr: rate(nvda_submission_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prediction submission failures"
+          description: "Prediction submissions are failing ({{ $value | printf \"%.2f\" }}/s). The agent may be missing events."
+
+      - alert: AppDown
+        expr: up{job="nvda-app"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NVDA app is down"
+          description: "Prometheus cannot reach the app metrics endpoint for over 1 minute."
