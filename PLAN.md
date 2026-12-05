@@ -274,3 +274,4 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | 9 Monitoring & Slack | done | Prometheus (15 s scrape, 4 alert rules), Alertmanager (entrypoint renders webhook to /tmp file for api_url_file), Grafana (provisioned dashboard, 17 panels). All verified running and scraping. |
 | 10 CI/CD | done | GitHub Actions: uv + restore dataset + ruff + pytest; Docker build + push to GHCR on main/tags using GITHUB_TOKEN. No DVC in CI. |
 | 11 Kubernetes bonus | skipped | Dropped to save time. |
+| 12 Docs/evidence/freeze | done | README, submission.json, challenge.md (drift diagnosis), evidence exports, prompts.jsonl reflection (P020), Slack alert proof captured. |

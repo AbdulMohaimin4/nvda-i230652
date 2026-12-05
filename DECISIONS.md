@@ -478,3 +478,37 @@ Alertmanager receives `.env` via `env_file` to get `SLACK_WEBHOOK_URL`.
 * Rejected: DVC in CI (adds a large dependency for a 55 KB file already packaged in the repo);
   caching Docker layers (adds complexity, not needed for a small image); multi-platform builds
   (only amd64 is needed).
+
+## 12. Documentation, evidence and freeze
+
+### 12.1 README
+Covers quick start (offline and replay), test/train commands, architecture diagram,
+source-module table, data versioning, model description with honest interpretation,
+quality gate, drift detection, monitoring, CI/CD, and a limitations/disclaimer section
+(not investment advice, small edge, inherent uncertainty).
+
+### 12.2 submission.json
+All keys from the spec: `roll_no`, `repo_url`, `plan_path`, `compose_path`,
+`test_command`, `train_command`, `evidence_path`, `prompt_log_path`,
+`model_manifest_path`, `ci_workflow_path`, `challenge_path`. The final commit SHA is
+submitted outside the file.
+
+### 12.3 challenge.md
+Drift diagnosis and verification exercise: explains what the detector measures, how to
+identify the triggering feature, how to distinguish true positives from false alarms,
+how the retrain pipeline responds, and how the quality gate prevents regression. Includes
+verification commands and evidence references.
+
+### 12.4 Evidence
+* `evidence/dev_training/` — MLflow run exports, model manifest, agent events, lifecycle
+* `evidence/data_versions.json` — DVC snapshot metadata
+* `evidence/drift_calibration.json` — drift threshold calibration
+* `evidence/model_selection.json` — walk-forward model comparison
+* `evidence/slack/alert_proof.png` — Slack alert screenshot (AppDown)
+* `connection.json` excluded from evidence (contains redacted token, file mode 600)
+
+### 12.5 Prompt log reflection (P020)
+Seven issues caught during development, all by tests or live runs rather than
+proactively by the AI. The SQLite locking bug (step 6) and the registry caching
+oversight (step 8) were the most consequential — both required design changes rather
+than simple fixes. See DECISIONS.md debugging logs in sections 1.6, 6.7, 8.5.
