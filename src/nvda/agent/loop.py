@@ -89,6 +89,7 @@ class Agent:
         self.status_state = "STARTING"
         self.last_action: str | None = None
         self.config_error: str | None = None
+        self.last_error: str | None = None   # latest unresolved fault, shown on the setup page (no secrets)
         self.finished = False
         self._error_key: str | None = None
         self._stop = threading.Event()
@@ -149,6 +150,21 @@ class Agent:
             self._thread.join(timeout)
         if self.outbox is not None:
             self.outbox.stop()
+
+    def close(self, timeout: float = 60.0) -> bool:
+        """Stop every thread of this agent and release its databases, so another Agent can take over the same
+        state (connection change from the setup page). False if something is still running after ``timeout``:
+        the caller must then keep this agent, because two agents must never decide the same event."""
+        deadline = time.monotonic() + timeout
+        self.stop(timeout)
+        self.retrain.join(max(0.0, deadline - time.monotonic()))
+        busy = ((self._thread is not None and self._thread.is_alive()) or self.retrain.running
+                or (self.outbox is not None and self.outbox.running))
+        if busy:
+            return False
+        self.state.close()
+        self.history.close()
+        return True
 
     def run(self) -> None:
         """Thread body: bootstrap, then poll until FINISHED (replay) or return (offline)."""
@@ -233,6 +249,7 @@ class Agent:
                         state="SESSION_MISMATCH")
             return poll
         self._error_key = None
+        self.last_error = None
 
         self._recover_pending(exclude=s.event_id if s.phase == "OPEN" else None)
         if s.phase == "WAITING":
@@ -358,6 +375,13 @@ class Agent:
         eid = self.evidence.event("DRIFT_CHECK", "DETECTED" if result["detected"] else "NOT_DETECTED",
                                   summary, event, self._version())
         self.state.set("drift_detected", bool(result["detected"]))
+        perf = summary["performance"]
+        self.state.set("last_drift", {"statistic": summary["statistic"], "min_p_value": summary["min_p_value"],
+                                      "drifting_features": summary["drifting_features"],
+                                      "model_brier": perf.get("model_brier"),
+                                      "baseline_brier": perf.get("baseline_brier"),
+                                      "mean_signed_error": perf.get("mean_signed_error"),
+                                      "perf_labels": perf.get("n_labels")})
         if result["actionable"]:
             self.state.incr("drift_alerts_total")
             self.retrain.request(eid, summary, event, self._version())
@@ -495,6 +519,7 @@ class Agent:
         """Log an error once per distinct condition (no evidence flood while a fault persists)."""
         if state:
             self.status_state = state
+        self.last_error = f"{key}: {details.get('error') or details}"
         if self._error_key == key:
             return
         self._error_key = key

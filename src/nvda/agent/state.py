@@ -106,6 +106,10 @@ class AgentState:
         row = self._one("SELECT session_id, event_id FROM submissions ORDER BY created_at DESC, rowid DESC LIMIT 1")
         return None if row is None else {"session_id": row[0], "event_id": row[1], **self.get_submission(*row)}
 
+    def latencies(self) -> list[float]:
+        """Event processing durations (fetch -> receipt) of every decided event, for the latency histogram."""
+        return [r[0] for r in self._all("SELECT latency_seconds FROM submissions WHERE latency_seconds IS NOT NULL")]
+
     def accepted_counts(self) -> dict[str, int]:
         """Accepted records by envelope status (PREDICTED / ABSTAINED)."""
         out = {"PREDICTED": 0, "ABSTAINED": 0}
