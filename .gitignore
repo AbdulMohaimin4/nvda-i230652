@@ -1,5 +1,6 @@
 # secrets
 .env
+connection.json
 *.env.local
 
 # python

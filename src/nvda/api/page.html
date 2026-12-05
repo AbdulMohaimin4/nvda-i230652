@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NVDA agent</title>
+<style>
+  :root { --fg:#1d2228; --muted:#5f6b77; --line:#dde2e7; --bg:#f6f7f9; --card:#fff; --ok:#1f7a4d;
+          --warn:#a15c00; --bad:#b3261e; --accent:#2457c5; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color:var(--fg);
+         background:var(--bg); }
+  main { max-width: 960px; margin: 0 auto; padding: 28px 20px 48px; }
+  header { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:20px; }
+  h1 { font-size:20px; margin:0; }
+  .muted { color:var(--muted); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-size:13px; font-weight:600;
+          background:#e8ecf0; }
+  .pill.ok { background:#e3f3ea; color:var(--ok); } .pill.warn { background:#fbefdc; color:var(--warn); }
+  .pill.bad { background:#fbe4e2; color:var(--bad); }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card h2 { font-size:12px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); margin:0 0 6px; }
+  .card .v { font-size:17px; font-weight:600; word-break:break-all; }
+  section { margin-top:18px; }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; overflow:auto;
+        font-size:13px; margin:0; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  button { font:inherit; border-radius:8px; border:1px solid var(--line); background:#fff; padding:7px 14px;
+           cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.6; cursor:default; }
+  .banner { border-radius:10px; padding:12px 14px; margin-bottom:16px; background:#fbe4e2; color:var(--bad);
+            display:none; }
+  dialog { border:none; border-radius:12px; padding:0; width:min(520px, 94vw); box-shadow:0 12px 40px #0003; }
+  dialog::backdrop { background:#0006; }
+  form { padding:20px 22px; }
+  form h2 { margin:0 0 4px; font-size:18px; }
+  label { display:block; font-weight:600; margin-top:14px; font-size:14px; }
+  input { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px;
+          margin-top:4px; }
+  .hint { font-size:13px; color:var(--muted); margin-top:3px; }
+  .err { color:var(--bad); margin-top:12px; min-height:1.2em; }
+  .actions { display:flex; justify-content:space-between; gap:8px; margin-top:18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>NVDA direction agent</h1>
+    <span class="muted" id="roll"></span>
+    <span class="pill" id="state">…</span>
+    <span class="muted" id="mode"></span>
+  </header>
+
+  <div class="banner" id="banner"></div>
+
+  <div class="grid">
+    <div class="card"><h2>Model</h2><div class="v" id="model">–</div></div>
+    <div class="card"><h2>Last event</h2><div class="v" id="event">–</div></div>
+    <div class="card"><h2>Last action</h2><div class="v" id="action">–</div></div>
+    <div class="card"><h2>Drift</h2><div class="v" id="drift">–</div></div>
+    <div class="card"><h2>Last receipt</h2><div class="v" id="receipt">–</div></div>
+  </div>
+
+  <section id="conn-section" hidden>
+    <div class="card row">
+      <div>
+        <h2>Central API connection</h2>
+        <div id="conn">–</div>
+      </div>
+      <button id="open-setup">Change connection</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="row"><h2 style="font-size:15px;margin:0 0 8px">Latest prediction</h2>
+      <span class="muted" style="font-size:13px">JSON: <a href="/prediction/latest">/prediction/latest</a> ·
+        <a href="/agent/status">/agent/status</a> · <a href="/metrics">/metrics</a></span></div>
+    <pre id="prediction">No prediction attempted yet.</pre>
+  </section>
+</main>
+
+<dialog id="setup">
+  <form id="setup-form" method="dialog">
+    <h2>Connect to the central API</h2>
+    <div class="hint">The agent checks these values against the central API, saves them on the deployment's
+      volume and starts listening. They are used again after a restart until you choose "Use .env values".</div>
+
+    <label for="url">API base URL</label>
+    <input id="url" name="market_api_url" placeholder="https://host:port" autocomplete="off" required>
+    <div class="hint">Base URL only, without /v1.</div>
+
+    <label for="token">API token</label>
+    <input id="token" name="market_api_token" type="password" autocomplete="new-password">
+    <div class="hint" id="token-hint">Your private token. It is never shown again.</div>
+
+    <label for="session">Session ID</label>
+    <input id="session" name="session_id" autocomplete="off" required>
+
+    <div class="err" id="setup-err" role="alert"></div>
+    <div class="actions">
+      <button type="button" id="reset" title="Delete the saved connection and use the .env values">Use .env values</button>
+      <span>
+        <button type="button" id="cancel">Cancel</button>
+        <button type="submit" class="primary" id="save">Check and connect</button>
+      </span>
+    </div>
+  </form>
+</dialog>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const dialog = $("setup");
+let dismissed = false, conn = null;
+
+function pill(state) {
+  const el = $("state");
+  el.textContent = state;
+  el.className = "pill " + ({SUBMITTED:"ok", OFFLINE_READY:"ok", WAITING:"ok", PROCESSING:"ok", CLOSED:"ok",
+    FINISHED:"ok", STARTING:"", POLL_ERROR:"warn", SUBMIT_FAILED:"warn"}[state] ?? "bad");
+}
+
+function openSetup() {
+  if (!conn || !conn.setup_enabled) return;
+  $("url").value = conn.market_api_url || "";
+  $("session").value = conn.session_id || "";
+  $("token").value = "";
+  $("token").required = !conn.token_set;
+  $("token").placeholder = conn.token_set ? "set (hidden) - leave blank to keep it" : "";
+  $("reset").hidden = !conn.saved_connection;
+  $("setup-err").textContent = "";
+  if (!dialog.open) dialog.showModal();
+}
+
+async function refresh() {
+  try {
+    const [st, cv, pr] = await Promise.all([
+      fetch("/agent/status").then(r => r.json()),
+      fetch("/setup/connection").then(r => r.json()),
+      fetch("/prediction/latest").then(r => r.ok ? r.json() : null)]);
+    conn = cv;
+    $("roll").textContent = st.roll_no ? "roll " + st.roll_no : "";
+    $("mode").textContent = cv.data_mode ? "mode: " + cv.data_mode : "";
+    pill(st.state);
+    $("model").textContent = st.model_version ?? "baseline fallback";
+    $("event").textContent = st.last_event_id ?? "–";
+    $("action").textContent = st.last_action ?? "–";
+    $("drift").textContent = st.drift_detected == null ? "–" : (st.drift_detected ? "detected" : "none");
+    $("receipt").textContent = st.last_receipt_id ?? "–";
+    $("prediction").textContent = pr ? JSON.stringify(pr, null, 2) : "No prediction attempted yet.";
+    const b = $("banner");
+    b.style.display = cv.error ? "block" : "none";
+    b.textContent = cv.error ? "Problem: " + cv.error : "";
+    $("conn-section").hidden = !cv.setup_enabled;
+    $("conn").textContent = cv.market_api_url
+      ? `${cv.market_api_url} · session ${cv.session_id || "–"} · token ${cv.token_set ? "set" : "missing"} · from ${cv.source === "saved" ? "this page" : ".env"}`
+      : "not configured";
+    if (cv.needs_setup && !dismissed && !dialog.open) openSetup();
+  } catch (e) { /* the API restarts or is busy: try again on the next tick */ }
+}
+
+$("open-setup").onclick = () => { dismissed = false; openSetup(); };
+$("cancel").onclick = () => { dismissed = true; dialog.close(); };
+
+$("setup-form").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("save").disabled = true;
+  $("setup-err").textContent = "Checking…";
+  try {
+    const r = await fetch("/setup/connection", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({market_api_url:$("url").value, market_api_token:$("token").value,
+                            session_id:$("session").value})});
+    const body = await r.json();
+    if (!r.ok) { $("setup-err").textContent = body.message || ("Error " + r.status); return; }
+    $("token").value = "";
+    dialog.close();
+    refresh();
+  } catch (e) { $("setup-err").textContent = "The API did not answer: " + e; }
+  finally { $("save").disabled = false; }
+};
+
+$("reset").onclick = async () => {
+  const r = await fetch("/setup/connection", {method:"DELETE"});
+  const body = await r.json();
+  if (!r.ok) { $("setup-err").textContent = body.message; return; }
+  dialog.close();
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
