@@ -255,3 +255,4 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | 2 Model | done | Walk-forward selection chose C=0.001 + recency weighting (DECISIONS §2). Phase 3 (gate/registry) was built in the same step because `make train` needs it to promote. |
 | 4 Drift & retraining | done | KS on returns/range/volume-z20 @ α=0.001 chosen by calibration on real history; performance check changed from absolute Brier to Brier excess vs baseline (absolute threshold could never fire). Branch-per-step + PR workflow adopted from this step. |
 | 5 Central API client + mock | done | Mock is standalone (no agent imports) and injects every contract failure case; mock Dockerfile deferred to step 8 (Docker unavailable in WSL). Workflow back to committing straight to main. |
+| 6 Agent loop | done | Live run against the mock exposed a SQLite locking bug (missed event) and outbox backoff falling behind; both fixed with regression tests. Agent state moved to its own `agent.db`. |

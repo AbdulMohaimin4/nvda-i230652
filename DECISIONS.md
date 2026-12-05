@@ -246,3 +246,66 @@ labelled data with the same frozen hyperparameters, so the most recent sessions 
 |---|---|---|
 | Event deadline wrong after a manual advance (found in review before tests) | deadline was reconstructed from the CLOSED step's start minus the window, which only holds when phases advance on the clock | store the OPEN time explicitly and derive the deadline from it |
 | Mock Dockerfile not built | Docker Desktop WSL integration still off (`docker` not reachable from WSL) | Dockerfile written; built and committed in step 8 when Docker is available |
+
+## 6. The agent loop
+
+### 6.1 Exactly one decision per event
+* The envelope is **persisted before it is sent** (`agent.db`, table `submissions`, key session+event).
+  An event that already has a row is never decided again: a pending row is re-sent byte-for-byte, an
+  accepted one is left alone, a rejected one (409/422/401/403) is not retried. A restart therefore
+  cannot change an accepted decision, and a lost receipt is recovered by an identical retry (200).
+* Pending envelopes of earlier events get one identical retry per poll, including in CLOSED/FINISHED,
+  purely to recover a receipt; no new decision is ever made outside OPEN.
+* `predictions.jsonl` gets one line per HTTP attempt; `attempt_no` is counted in the database, so it keeps
+  increasing across restarts.
+
+### 6.2 Order of work for an OPEN event
+FETCH → verify (session, event, as_of) of the bars response against the session response (mismatch: the
+snapshot is archived as `<event>-discarded.json`, not used, and the agent re-polls after 0.5 s) → archive
+raw bytes → `data_sha256` of the received bars → VALIDATE → merge into history → settle labels →
+DRIFT_CHECK (always, also sent centrally) → RETRAIN_REQUESTED if actionable → retrain controller (background)
+→ PREDICT / ABSTAIN → persist → SUBMIT. Latency (`latency_seconds`) runs from the start of processing to the
+end of submission; polling time is excluded.
+
+### 6.3 What is served
+* Production model, unless performance drift is active **for that model version**: then the spec baseline
+  (`nvda-baseline-v1`) is served, still as PREDICTED/OK, because the drift check has just shown the
+  baseline is better on matured labels. The production probability is still logged for monitoring.
+* Matured labels are attributed to the production version that made them, and performance drift is judged
+  per version, so a newly promoted model starts with a clean record and is judged after 20 of its own
+  matured predictions.
+* A model whose `trained_through` is after the event's `as_of` is never served nor cited in the envelope
+  (found by a test: the mock rejected such an envelope with 422).
+* Abstain only when needed: as_of bar missing/invalid or snapshot not hashable → INVALID_DATA (the only case
+  in which `data_sha256` may be null); fewer than 22 valid rows or features not computable →
+  INSUFFICIENT_DATA; no model and no baseline → MODEL_UNAVAILABLE. Ordinary uncertainty never abstains.
+* `target_date` is always the server's `next_session`.
+
+### 6.4 Labels
+A prediction's label is settled when both the as_of bar and the target_date bar are valid in history
+(using repaired values if a bar was corrected). A target bar that stays malformed leaves the label
+unsettled; it is never guessed from a later date.
+
+### 6.5 Evidence delivery
+Every agent event is queued as its central envelope in `agent.db/outbox` and sent by a separate thread,
+so predictions are never delayed by evidence. Transient failures stay queued; the outbox backs off only while
+nothing gets through (1 s doubling to 10 s, reset by any delivery). After `evidence_deadline_utc` the rest is
+marked EXPIRED. Every attempt is written to `agent_receipts.jsonl`. Envelopes over 64 KiB keep their small
+fields and point to the full local record. Numpy values and NaN are converted to plain JSON first.
+
+### 6.6 Startup, offline mode, errors
+* Bootstrap: if there is no production model, train on DATASET_PATH through the quality gate; if that is
+  rejected, the baseline serves (never abstain on clean data).
+* Offline mode never builds a central client. It makes one local prediction for the last CSV date
+  (shown by the API, never submitted, not written to `predictions.jsonl`).
+* Replay without URL/token/session → CONFIG_ERROR, `ready()` false, no polling.
+* 401/403 on polling → AUTH_ERROR, re-checked every 30 s; transient poll errors → retry at the poll
+  interval. Errors are logged once per distinct condition, not on every poll.
+
+### 6.7 Debugging log
+| Problem | Cause | Fix |
+|---|---|---|
+| Live run: `evt-0001` missed, every attempt crashed with `database is locked` | history store and agent state shared `state.db`; the history merge used a deferred `BEGIN`, read, then tried to write while the outbox thread had written; SQLite fails such an upgrade at once instead of waiting | history merge uses `BEGIN IMMEDIATE`; agent state moved to its own `agent.db`; explicit 30 s busy timeout; regression test with two concurrent writers (fails on the old code) |
+| Live run: 18 of 45 evidence envelopes expired at a short cutoff | any transient failure made the outbox back off exponentially even when the same pass delivered other envelopes | back off only when nothing got through; cap 10 s. Re-run: 37/37 delivered under 20 % injected failures |
+| Test: abstention rejected with 422 | abstention cited the production model, trained after the event's as_of | models trained after as_of are neither served nor cited |
+| Mock reported a missed event only after the next bar was released | report used released bars instead of the event window | an event counts as missed once its OPEN window has ended |
