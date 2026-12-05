@@ -5,7 +5,7 @@ COMPOSE ?= docker compose
 LOCAL_ENV = ROLL_NO=$${ROLL_NO:-23I-0652} DATA_MODE=offline EVIDENCE_PATH=runtime/evidence \
             MODELS_PATH=runtime/models MLFLOW_TRACKING_URI=file:./runtime/mlruns DATASET_PATH=data/nvda.csv
 
-.PHONY: help test train test-local train-local train-v1-local select-model data mock-local
+.PHONY: help test train test-local train-local train-v1-local select-model data mock-local agent-local
 
 help:
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -36,3 +36,7 @@ select-model: data ## walk-forward comparison of candidate models -> evidence/mo
 
 mock-local: data ## run the central-API mock on http://127.0.0.1:8080 (token dev-token, session mock-01)
 	MOCK_DATASET=data/nvda.csv uv run uvicorn mock_server.app:app --host 127.0.0.1 --port 8080
+
+agent-local: ## run the agent (no HTTP API) in replay mode against `make mock-local`; state in runtime/mock-evidence
+	$(LOCAL_ENV) DATA_MODE=replay MARKET_API_URL=http://127.0.0.1:8080 MARKET_API_TOKEN=dev-token SESSION_ID=mock-01 \
+	  EVIDENCE_PATH=runtime/mock-evidence MODELS_PATH=runtime/mock-models uv run python -m nvda.agent
