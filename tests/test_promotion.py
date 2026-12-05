@@ -87,3 +87,14 @@ def test_promoted_model_survives_restart(env, frame):
     run_training_cycle(frame, None, reg, FROZEN_POLICY, ev, uri)
     sha = reg.current().sha256
     assert Registry(reg.root, FROZEN_POLICY).current().sha256 == sha
+
+
+def test_promotion_by_another_process_is_served_without_restart(env, frame):
+    """`make train` runs in its own process next to the agent: the agent's registry must see its promotion."""
+    reg, ev, uri = env
+    run_training_cycle(frame, None, reg, FROZEN_POLICY, ev, uri)
+    serving = Registry(reg.root, FROZEN_POLICY)          # the running agent's registry, holding nvda-v1
+    assert serving.current().version == "nvda-v1"
+    r = run_training_cycle(frame, None, reg, FROZEN_POLICY, ev, uri)  # the other process promotes again
+    assert r["outcome"] == "promoted"
+    assert serving.current().version == "nvda-v2"

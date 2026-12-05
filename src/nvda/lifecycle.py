@@ -205,7 +205,8 @@ class Registry:
                 self._current = None
                 return None
             meta = json.loads(self.pointer.read_text())
-            if self._current is not None and self._current.sha256 == meta["sha256"]:
+            if self._current is not None and (self._current.version, self._current.sha256) == \
+                    (meta["version"], meta["sha256"]):  # identical bytes can be promoted under a new version
                 return self._current
             path = Path(meta["path"])
             if not path.exists() or file_sha256(path) != meta["sha256"]:
@@ -217,8 +218,10 @@ class Registry:
             return self._current
 
     def current(self) -> ModelHandle | None:
-        with self._lock:
-            return self._current if self._current is not None else self.load_production()
+        """Production model. Re-reads the small pointer file every time, so a model promoted by another
+        process (``make train`` next to the running agent) is served from the next call on; the artifact
+        is only re-hashed and loaded when the pointer's sha256 changed."""
+        return self.load_production()
 
     def next_version(self) -> str:
         existing = [p.name for p in (self.root / "versions").iterdir() if p.name.startswith("nvda-v")]
