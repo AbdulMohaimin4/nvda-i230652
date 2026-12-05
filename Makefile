@@ -5,7 +5,8 @@ COMPOSE ?= docker compose
 LOCAL_ENV = ROLL_NO=$${ROLL_NO:-23I-0652} DATA_MODE=offline EVIDENCE_PATH=runtime/evidence \
             MODELS_PATH=runtime/models MLFLOW_TRACKING_URI=file:./runtime/mlruns DATASET_PATH=data/nvda.csv
 
-.PHONY: help test train test-local train-local train-v1-local select-model data mock-local agent-local
+.PHONY: help test train test-local train-local train-v1-local select-model data mock-local agent-local api-local \
+        api-mock-local
 
 help:
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
@@ -40,3 +41,10 @@ mock-local: data ## run the central-API mock on http://127.0.0.1:8080 (token dev
 agent-local: ## run the agent (no HTTP API) in replay mode against `make mock-local`; state in runtime/mock-evidence
 	$(LOCAL_ENV) DATA_MODE=replay MARKET_API_URL=http://127.0.0.1:8080 MARKET_API_TOKEN=dev-token SESSION_ID=mock-01 \
 	  EVIDENCE_PATH=runtime/mock-evidence MODELS_PATH=runtime/mock-models uv run python -m nvda.agent
+
+api-local: ## run the API + agent offline on http://127.0.0.1:8000 (state in runtime/)
+	$(LOCAL_ENV) API_HOST=127.0.0.1 uv run python -m nvda.api
+
+api-mock-local: ## API + agent in replay mode with NO credentials: connect to `make mock-local` from http://127.0.0.1:8000
+	$(LOCAL_ENV) DATA_MODE=replay EVIDENCE_PATH=runtime/mock-evidence MODELS_PATH=runtime/mock-models \
+	  API_HOST=127.0.0.1 uv run python -m nvda.api
