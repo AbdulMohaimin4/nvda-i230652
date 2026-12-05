@@ -427,3 +427,54 @@ the MLflow server); `make test` in the container (186 passed); `make train` in t
 served live without restart); `docker compose down` + `up` (state kept); replay against the containerised
 mock in a separate Compose project with its own volumes (removed afterwards, so no mock submissions are
 in the real evidence volume).
+
+## 9. Monitoring: Prometheus, Alertmanager, Grafana
+
+### 9.1 Prometheus
+* Scrapes `app:8000/metrics` every 15 s (evaluation interval also 15 s). The app's custom collector reads
+  all counters from `agent.db` at scrape time (§7.2), so there is no extra `/metrics` instrumentation.
+* Alert rules file with four rules: `DataValidationFailures` (rate > 0 over 5 m), `DriftDetected`
+  (gauge = 1), `SubmissionFailures` (rate > 0 over 5 m, severity critical), `AppDown` (target down for 1 m,
+  severity critical). Alerts route to Alertmanager.
+* Data retained 30 d (`--storage.tsdb.retention.time`); named volume `prometheus`.
+
+### 9.2 Alertmanager and Slack
+* Alertmanager cannot expand environment variables in its YAML config. The solution is an entrypoint
+  shell script (`monitoring/alertmanager/entrypoint.sh`) that writes `$SLACK_WEBHOOK_URL` from the
+  container environment to `/tmp/slack_webhook_url`, which the config reads via `api_url_file`.
+* The alertmanager image runs as nobody; `/tmp` is writable without privilege.
+* If `SLACK_WEBHOOK_URL` is unset, a placeholder URL is written and a warning logged — Alertmanager starts
+  but Slack delivery silently fails. This avoids a crash when no webhook is configured.
+* Route: group by alertname, 10 s group wait, 1 m group interval, 4 h repeat.
+* Rejected: templating the YAML with `envsubst` (requires installing `gettext` in the image; the
+  `api_url_file` approach is a first-class Alertmanager feature).
+
+### 9.3 Grafana
+* Provisioned datasource (Prometheus at `http://prometheus:9090`) and dashboard provider pointing at
+  `/var/lib/grafana/dashboards`. The dashboard JSON (`monitoring/grafana/dashboards/nvda.json`) has 17
+  panels covering: agent state, model served, ready/drift status tiles, predictions accepted, submission
+  failures, poll/fetch errors, data validation failures, drift KS statistic, drift alerts, prediction
+  latency percentiles, rolling Brier (model vs baseline), matured labels, last event age, model retrains
+  by outcome, evidence outbox by status, evidence delivery.
+* Default admin credentials `admin:admin` (local-only deployment, port 3000 on 127.0.0.1).
+* Named volume `grafana` persists user changes (annotations, etc.) across restarts.
+
+### 9.4 Compose integration
+All three services are added without a profile (they start with `docker compose up`). The mock-market
+service retains its `mock` profile. New named volumes: `prometheus`, `alertmanager`, `grafana`.
+Alertmanager receives `.env` via `env_file` to get `SLACK_WEBHOOK_URL`.
+
+## 10. CI/CD
+
+### 10.1 GitHub Actions workflow (`.github/workflows/ci.yml`)
+* Triggers: push to `main` or `v*` tags, and pull requests to `main`.
+* **Test job:** `ubuntu-latest`, `astral-sh/setup-uv@v4` (pinned to 0.12.22 to match the lock file),
+  `uv sync --locked --group test`, dataset restored via `scripts/restore_dataset.py` (no DVC binary
+  needed in CI — the packaged remote is in the repo), `ruff check --select F`, `pytest -q`.
+* **Build-and-push job:** runs only on push (not PRs), after test passes. Logs into
+  `ghcr.io` with `GITHUB_TOKEN` (no extra secrets). Uses `docker/metadata-action` for tags:
+  short SHA, `latest` on the default branch, semver on `v*` tags. `docker/build-push-action` builds
+  and pushes.
+* Rejected: DVC in CI (adds a large dependency for a 55 KB file already packaged in the repo);
+  caching Docker layers (adds complexity, not needed for a small image); multi-platform builds
+  (only amd64 is needed).

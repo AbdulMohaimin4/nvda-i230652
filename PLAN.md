@@ -271,3 +271,6 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | Plan change (before 7) | planned | Instructor allows providing the API connection through a page of the deployment; we add a setup modal on port 8000 alongside `.env` (Phase 7). |
 | 7 Student API + metrics + setup page | done | Metrics read from agent.db at scrape time (survive restarts). Setup modal: saved connection wins on restart, replay only. Connection switch replaces the agent instead of `Agent.reconfigure` (no thread races). |
 | 8 Containers & Compose | done | Dataset restored into the images from the packaged DVC remote (fresh clone needs no `dvc pull`). Monitoring services moved to step 9 with their configs. Live runs found and fixed: comment parsed as env value, poll retry pacing (missed event), no reload of models promoted by `make train`. |
+| 9 Monitoring & Slack | done | Prometheus (15 s scrape, 4 alert rules), Alertmanager (entrypoint renders webhook to /tmp file for api_url_file), Grafana (provisioned dashboard, 17 panels). All verified running and scraping. |
+| 10 CI/CD | done | GitHub Actions: uv + restore dataset + ruff + pytest; Docker build + push to GHCR on main/tags using GITHUB_TOKEN. No DVC in CI. |
+| 11 Kubernetes bonus | skipped | Dropped to save time. |
