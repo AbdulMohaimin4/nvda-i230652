@@ -246,3 +246,10 @@ replica to preserve exactly-once; scale the read-only API tier only).
 * Training blocking the poll loop → background worker.
 * Secret leakage (token, webhook) → env only, redaction in logs, `.gitignore`, CI secret scan.
 * Laptop sleep/WSL shutdown during the week → host choice (clarification pending).
+
+## 6. Progress log (plan evolution)
+| Step | Status | Notes / deviations from the plan |
+|---|---|---|
+| 0 Repo & governance | done | uv chosen as package manager (pyproject + uv.lock). |
+| 1 Data & versioning | done | Dataset was multi-ticker → extraction script; packaged DVC remote; pathspec pinned for DVC. |
+| 2 Model | done | Walk-forward selection chose C=0.001 + recency weighting (DECISIONS §2). Phase 3 (gate/registry) was built in the same step because `make train` needs it to promote. |
