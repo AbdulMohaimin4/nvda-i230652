@@ -1,0 +1,22 @@
+# secrets
+.env
+*.env.local
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+
+# data (DVC-tracked; packaged cache lives in dvc-storage/)
+/all_stocks_5yr.csv
+/data/raw/
+/data/nvda.csv
+/data/snapshots/
+
+# local runtime state (containers use named volumes)
+/mlruns/
+/mlflow.db
+/runtime/
+/models/
