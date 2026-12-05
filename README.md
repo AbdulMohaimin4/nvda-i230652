@@ -3,6 +3,8 @@
 An end-to-end MLOps solution for predicting NVDA's next-session price direction.
 Roll number: `23I-0652`.
 
+**Live deployment:** http://nvda-i230652.westcentralus.cloudapp.azure.com:8000
+
 ## Quick start
 
 ```bash
