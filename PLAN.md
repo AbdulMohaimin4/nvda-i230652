@@ -200,6 +200,18 @@ Each step ends with a commit (incremental history is graded).
 `nvda_model_retrains_total{outcome}`, `nvda_prediction_latency_seconds`, `nvda_submission_failures_total`
 + extras (model version info, drift statistic, rolling Brier, last event age, evidence outbox depth).
 
+**Connection setup page (added 2026-12-05, instructor announcement).** The instructor may provide the
+central API connection either through `.env` or through a page of the running deployment. We support both:
+* `GET /` on port 8000 serves a small self-contained page. When the replay connection is missing or
+  rejected (CONFIG_ERROR / AUTH_ERROR), a modal opens asking for the API URL (plus token and session ID,
+  which the contract also requires; fields pre-filled from the environment, token never displayed).
+* `POST /setup/connection` checks the values (base URL without `/v1`, a test `GET /v1/session` with the
+  token, session ID match), stores them in `<EVIDENCE_PATH>/connection.json` (persistent volume, file mode
+  600, never committed, token redacted everywhere), and switches the running agent to replay without a
+  restart. Saved values survive restarts.
+* `.env` stays the automatic path: complete credentials there start the listener with no clicks, as the
+  spec requires. The page is a configuration-only switch; it cannot change any frozen decision criteria.
+
 ### Phase 8 — Containers and Compose (≈20 min)
 Dockerfile (python:3.12-slim, non-root, healthcheck). `compose.yaml`: app, mlflow, prometheus,
 alertmanager, grafana, mock-market (profile `mock`); named volumes for all state; `env_file: .env`;
@@ -256,3 +268,4 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | 4 Drift & retraining | done | KS on returns/range/volume-z20 @ α=0.001 chosen by calibration on real history; performance check changed from absolute Brier to Brier excess vs baseline (absolute threshold could never fire). Branch-per-step + PR workflow adopted from this step. |
 | 5 Central API client + mock | done | Mock is standalone (no agent imports) and injects every contract failure case; mock Dockerfile deferred to step 8 (Docker unavailable in WSL). Workflow back to committing straight to main. |
 | 6 Agent loop | done | Live run against the mock exposed a SQLite locking bug (missed event) and outbox backoff falling behind; both fixed with regression tests. Agent state moved to its own `agent.db`. |
+| Plan change (before 7) | planned | Instructor allows providing the API connection through a page of the deployment; we add a setup modal on port 8000 alongside `.env` (Phase 7). |
