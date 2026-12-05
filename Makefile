@@ -5,14 +5,29 @@ COMPOSE ?= docker compose
 LOCAL_ENV = ROLL_NO=$${ROLL_NO:-23I-0652} DATA_MODE=offline EVIDENCE_PATH=runtime/evidence \
             MODELS_PATH=runtime/models MLFLOW_TRACKING_URI=file:./runtime/mlruns DATASET_PATH=data/nvda.csv
 
-.PHONY: help test train test-local train-local train-v1-local select-model data mock-local agent-local api-local \
+.PHONY: help up up-mock down ps logs test train test-local train-local train-v1-local select-model data mock-local agent-local api-local \
         api-mock-local
 
 help:
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sed 's/:.*## /\t/'
 
+up: ## build and start the deployment (offline or replay, from .env)
+	$(COMPOSE) up --build -d
+
+up-mock: ## start the deployment plus the local mock of the central API
+	$(COMPOSE) --profile mock up --build -d
+
+down: ## stop everything; named volumes (state, models, MLflow) are kept
+	$(COMPOSE) --profile mock down
+
+ps: ## container status
+	$(COMPOSE) --profile mock ps
+
+logs: ## follow the app log
+	$(COMPOSE) logs -f app
+
 test: ## run the test suite inside the deployed app container
-	$(COMPOSE) exec app python -m pytest -q
+	$(COMPOSE) exec app python -m pytest -q -p no:cacheprovider
 
 train: ## train + quality gate inside the deployment (CSV offline, visible data in replay)
 	$(COMPOSE) exec app python -m nvda.train
