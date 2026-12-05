@@ -1,0 +1,3 @@
+# The mock is standalone (standard library + FastAPI); pins match the app's uv.lock.
+fastapi==0.115.6
+uvicorn==0.32.1

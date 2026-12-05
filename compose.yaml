@@ -1,0 +1,71 @@
+# docker compose up --build -d        -> app (agent + API) and MLflow; offline or replay from .env
+# docker compose --profile mock up -d -> also the local mock of the central API (development only)
+# docker compose down                 -> stops everything; named volumes (state, models, runs) are kept
+
+name: nvda-i230652
+
+services:
+  app:
+    build: .
+    image: nvda-i230652:local
+    env_file:
+      - path: .env
+        required: false   # the instructor supplies .env; without it the app starts and reports CONFIG_ERROR
+    environment:
+      MODELS_PATH: /models
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+    ports:
+      - "${API_BIND:-127.0.0.1}:8000:8000"   # local inspection; API_BIND=0.0.0.0 to open it to the network
+    volumes:
+      - evidence:${EVIDENCE_PATH:-/evidence}
+      - models:/models
+      - ./data:/data:ro                     # development CSV; the image has the same DVC version if absent
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.19.0
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts --serve-artifacts
+    ports:
+      - "127.0.0.1:${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - mlflow:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=4)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  mock-market:
+    profiles: ["mock"]
+    build:
+      context: .
+      dockerfile: mock_server/Dockerfile
+    image: nvda-i230652-mock:local
+    environment:
+      MOCK_TOKEN: ${MOCK_TOKEN:-dev-token}
+      MOCK_SESSION_ID: ${MOCK_SESSION_ID:-mock-01}
+      MOCK_ROLL_NO: ${ROLL_NO:-23I-0652}
+      MOCK_EVENTS: ${MOCK_EVENTS:-10}
+      MOCK_WAITING_SECONDS: ${MOCK_WAITING_SECONDS:-20}
+      MOCK_WINDOW_SECONDS: ${MOCK_WINDOW_SECONDS:-90}
+      MOCK_GAP_SECONDS: ${MOCK_GAP_SECONDS:-10}
+      MOCK_POLL_SECONDS: ${MOCK_POLL_SECONDS:-5}
+      MOCK_SCENARIOS: ${MOCK_SCENARIOS:-}
+      MOCK_FLAKY: ${MOCK_FLAKY:-}
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  evidence:
+  models:
+  mlflow:

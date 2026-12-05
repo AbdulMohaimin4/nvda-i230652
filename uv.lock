@@ -1022,6 +1022,9 @@ dev = [
     { name = "pathspec" },
     { name = "pytest" },
 ]
+test = [
+    { name = "pytest" },
+]
 
 [package.metadata]
 requires-dist = [
@@ -1043,6 +1046,7 @@ dev = [
     { name = "pathspec", specifier = "==0.12.1" },
     { name = "pytest", specifier = "==8.3.4" },
 ]
+test = [{ name = "pytest", specifier = "==8.3.4" }]
 
 [[package]]
 name = "omegaconf"

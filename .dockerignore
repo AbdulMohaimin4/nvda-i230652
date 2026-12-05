@@ -1,0 +1,19 @@
+# keep secrets, local state and large/unused files out of the build context
+.env
+*.env.local
+.git
+.venv
+**/__pycache__
+.pytest_cache
+.dvc/cache
+.dvc/tmp
+runtime
+mlruns
+models
+evidence
+all_stocks_5yr.csv
+data/nvda.csv
+k8s
+monitoring
+*.md
+prompts.jsonl
