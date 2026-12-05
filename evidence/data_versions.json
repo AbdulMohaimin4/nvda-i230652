@@ -1,0 +1,31 @@
+{
+  "source": {
+    "file": "all_stocks_5yr.csv (instructor-supplied, multi-ticker, not committed)",
+    "sha256": "6aea253cd19de60b568143991aaf1fa482456565c389205658d236e595e716cf",
+    "rows": 619040,
+    "extraction": "python scripts/extract_nvda.py all_stocks_5yr.csv data/nvda.csv [--until DATE]"
+  },
+  "dvc_remote": "dvc-storage/ (packaged local remote committed to Git; `uv run dvc pull` needs no credentials)",
+  "snapshots": [
+    {
+      "version": "v1",
+      "purpose": "initial training snapshot",
+      "extraction_args": "--until 2017-02-07",
+      "rows": 1007,
+      "first_date": "2013-02-08",
+      "last_date": "2017-02-07",
+      "dvc_md5": "41d3fbba2def36ad6d636518432a9d82",
+      "sha256": "4f32dd795f7c8461dcae31b92011f9fd0009e8954c9dba4c927345a803221f11"
+    },
+    {
+      "version": "v2",
+      "purpose": "changed snapshot: full development history (+252 sessions)",
+      "extraction_args": "",
+      "rows": 1259,
+      "first_date": "2013-02-08",
+      "last_date": "2018-02-07",
+      "dvc_md5": "42b763422347afac23e5491c4f9b03a7",
+      "sha256": "7d6111d0d9ec78b6b310038e1a65dd78ac76769dde5d3c96e46cdef531e17d48"
+    }
+  ]
+}
