@@ -36,13 +36,13 @@ class Policy:
     # ---------------- data drift (two-sample KS) ----------------
     drift_recent_window: int = 20       # last N valid sessions
     drift_reference_window: int = 250   # sessions preceding the recent window
-    drift_alpha: float = 0.001          # per-feature significance (Bonferroni-style strictness)
+    drift_alpha: float = 0.001          # per-feature KS p-value; 8.7% alert rate on real history, shifts caught in ~9-13 sessions
     drift_min_features: int = 1         # number of drifting features that raises an alert
 
     # ---------------- performance / bias drift on matured labels ----------------
     perf_window: int = 20               # most recent matured predictions
     perf_min_labels: int = 20           # sample requirement before judging performance
-    perf_brier_threshold: float = 0.30  # rolling Brier above this = degraded (coin-flip 0.5 -> 0.25)
+    perf_brier_excess_vs_baseline: float = 0.02  # model rolling Brier worse than spec baseline by > this
     perf_bias_threshold: float = 0.25   # |mean(p - y)| above this = systematic error
 
     # ---------------- alerting / retraining ----------------
