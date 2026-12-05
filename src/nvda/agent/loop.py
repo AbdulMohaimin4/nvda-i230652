@@ -90,6 +90,7 @@ class Agent:
         self.last_action: str | None = None
         self.config_error: str | None = None
         self.last_error: str | None = None   # latest unresolved fault, shown on the setup page (no secrets)
+        self.server_poll_seconds: float | None = None   # last poll_seconds announced by the server
         self.finished = False
         self._error_key: str | None = None
         self._stop = threading.Event()
@@ -231,7 +232,9 @@ class Agent:
 
     def run_once(self) -> float:
         """One poll. Returns the number of seconds to wait before the next poll."""
-        poll = self.settings.poll_seconds
+        # the server's poll_seconds, once seen, also paces the retry after a failed poll: falling back to
+        # POLL_SECONDS there let three injected 503s outlast a short event window (live compose run)
+        poll = self.server_poll_seconds or self.settings.poll_seconds
         try:
             s = self.client.get_session()
         except AuthError as exc:
@@ -240,9 +243,9 @@ class Agent:
         except ApiError as exc:
             self.state.incr("poll_failures_total")
             self._error("POLL", {"error": exc.describe()}, state="POLL_ERROR", record=False)
-            return poll
+            return max(poll, exc.retry_after or 0.0)
         if s.poll_seconds:
-            poll = s.poll_seconds
+            poll = self.server_poll_seconds = s.poll_seconds
         self.outbox.set_deadline(s.evidence_deadline_utc)
         if s.session_id != self.session_id:
             self._error("SESSION_MISMATCH", {"expected": self.session_id, "server": s.session_id},

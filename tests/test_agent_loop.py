@@ -338,3 +338,16 @@ def test_wrong_session_is_not_processed(world):
     advance(world)
     agent.run_once()
     assert agent.status_state == "SESSION_MISMATCH" and report(world)["predictions"] == []
+
+
+def test_failed_poll_is_retried_at_the_server_interval_not_the_env_fallback(world):
+    """Regression (live compose run): after a 503 the agent waited POLL_SECONDS=5 instead of the server's
+    1 s, and three injected failures outlasted a short event window."""
+    agent = start(world, poll_seconds=1)
+    assert world["settings"].poll_seconds == 5
+    assert agent.run_once() == 1                         # server interval learned
+    world["http"].post("/admin/fail-next", json={"statuses": [503]})
+    assert agent.run_once() == 1 and agent.status_state == "POLL_ERROR"
+    world["http"].post("/admin/fail-next", json={"statuses": [429]})
+    assert agent.run_once() >= 1                         # Retry-After, if larger, still wins
+    assert agent.state.counter("poll_failures_total") == 2
