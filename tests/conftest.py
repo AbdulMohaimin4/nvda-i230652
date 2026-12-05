@@ -25,3 +25,24 @@ def dataset_path():
     if not DATASET.exists():
         pytest.skip("data/nvda.csv not present (run `uv run dvc pull`)")
     return DATASET
+
+
+def synthetic_frame(n=500, seed=0, drift=0.0005, vol=0.02, start="2015-01-02"):
+    """Random-walk OHLCV frame on business days (test fixture only)."""
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(seed)
+    dates = pd.bdate_range(start, periods=n).strftime("%Y-%m-%d")
+    close = 100 * np.exp(np.cumsum(rng.normal(drift, vol, n)))
+    open_ = close * np.exp(rng.normal(0, vol / 3, n))
+    high = np.maximum(open_, close) * (1 + rng.uniform(0, vol, n))
+    low = np.minimum(open_, close) * (1 - rng.uniform(0, vol, n))
+    volume = rng.integers(1_000_000, 5_000_000, n)
+    return pd.DataFrame({"date": dates, "open": open_, "high": high, "low": low, "close": close,
+                         "volume": volume})
+
+
+@pytest.fixture
+def frame():
+    return synthetic_frame()
