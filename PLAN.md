@@ -253,3 +253,4 @@ replica to preserve exactly-once; scale the read-only API tier only).
 | 0 Repo & governance | done | uv chosen as package manager (pyproject + uv.lock). |
 | 1 Data & versioning | done | Dataset was multi-ticker → extraction script; packaged DVC remote; pathspec pinned for DVC. |
 | 2 Model | done | Walk-forward selection chose C=0.001 + recency weighting (DECISIONS §2). Phase 3 (gate/registry) was built in the same step because `make train` needs it to promote. |
+| 4 Drift & retraining | done | KS on returns/range/volume-z20 @ α=0.001 chosen by calibration on real history; performance check changed from absolute Brier to Brier excess vs baseline (absolute threshold could never fire). Branch-per-step + PR workflow adopted from this step. |

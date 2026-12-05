@@ -132,3 +132,58 @@ labelled data with the same frozen hyperparameters, so the most recent sessions 
   an abstention on a clean event scores Brier 1. `Registry.rollback()` restores the previous version.
 * Tests demonstrate promotion, rejection (impossible gate), blocked training, fair incumbent comparison,
   tamper fallback, rollback and restart persistence (`tests/test_promotion.py`).
+
+## 4. Drift and bias detection, automatic retraining
+
+### 4.1 Data drift
+* **Statistic:** two-sample Kolmogorov–Smirnov test per monitored feature. It is distribution-free, works
+  with small windows and reacts to changes in location, scale and shape.
+* **Windows:** recent = last 20 valid sessions; reference = 250 sessions ending at the serving model's
+  training cutoff (the data the model learned from). If the reference would overlap the recent window, it
+  ends where the recent window starts. At least 30 reference rows are required, otherwise the check is
+  reported as `sufficient: false`, not as drift.
+* **Features and threshold chosen by measurement** (`scripts/drift_calibration.py` →
+  `evidence/drift_calibration.json`). The alert rate on the real 2014–2018 history is an upper bound
+  on false alarms (that history contains real regime changes, e.g. the Feb 2018 volatility spike). Shift
+  scenarios bootstrap 40 sessions from the last real year and inject the change; 5 seeds each:
+
+| Feature set @ α | Alert rate on real history | Vol ×2 detected after | Volume ×3 detected after | No-shift continuation alerts |
+|---|---|---|---|---|
+| ret+range+log-volume @ 0.001 | 25.2 % | 9–13 | 9–10 | 0/5 |
+| ret+range+volume-z60 @ 0.001 | 16.5 % | 6–13 | 6 | 3/5 |
+| ret+range+volume-z60 @ 0.0001 | 7.1 % | 11–15 | 10–11 | 1/5 |
+| **ret+range+volume-z20 @ 0.001 (chosen)** | **8.7 %** | **9–13** | **9–12** | **0/5** |
+| ret+range @ 0.001 | 6.5 % | 9–13 | never | 0/5 |
+
+  Raw log-volume alarms constantly because NVDA's volume trends naturally; a 20-session volume z-score
+  removes the slow trend and still catches level shifts. Return trends (±1 %/day) are only partly caught by
+  data drift — the performance/bias check below is the detector for that.
+* Malformed rows are removed by validation before drift is computed, so bad data is reported as a
+  data-quality failure and never as statistical drift (test: `test_malformed_rows_are_quality_issue_not_drift`).
+
+### 4.2 Performance / bias drift (matured labels only)
+* Window: last 20 matured predictions; nothing is judged with fewer than 20 labels.
+* **Brier excess:** model rolling Brier − spec-baseline Brier on the same events > 0.02. With per-row
+  Brier differences of sd ≈ 0.03, 0.02 over 20 events is ≈ 3 standard errors: the model is clearly worse
+  than the graded baseline.
+* **Systematic bias:** |mean(p − y)| > 0.25. A model predicting ~0.54 triggers this only if the UP rate over
+  20 sessions falls below ~0.29 (probability ≈ 0.4 % under the historical regime), i.e. a real trend change.
+* The initial idea (absolute rolling Brier > 0.30) was dropped: a model that predicts close to 0.5 can
+  never exceed 0.29, so it could never fire.
+
+### 4.3 Alert → retraining
+* An alert is **new and actionable** on its rising edge, or again after 10 further events if it persists
+  (cooldown stops a persisting alert retraining on every event).
+* Every actionable alert emits RETRAIN_REQUESTED with the triggering DRIFT_CHECK evidence ID.
+* Retraining needs ≥ 310 labelled rows (250 to train + at least 60 to hold out) **and** ≥ 5
+  labels matured after the incumbent's cutoff; otherwise TRAIN/BLOCKED is recorded and the request stays
+  pending (persisted to disk, survives restarts) and is retried on every following event.
+* Training runs in a background thread; the agent keeps polling and predicting meanwhile.
+* The outcome goes through the same frozen quality gate (§3); the TRAIN evidence carries trigger evidence ID,
+  data hash and label cutoff; PROMOTE/REJECT carry old/new versions and hashes.
+
+### 4.4 Debugging log
+| Problem | Cause | Fix |
+|---|---|---|
+| Synthetic volume-shift test did not detect a 6× shift | the synthetic fixture draws volumes uniformly at random (far noisier than real volume), and a 20-session z-score absorbs a level shift within ~20 sessions | probed a 60-session z-score: stronger on synthetic data but 16.5 % alert rate on real history → kept z20; moved the test to real history + bootstrapped continuation, matching the calibration |
+| Retrain test setup was "rejected" | the gate correctly rejected a synthetic model (holdout UP rate 0.60 vs mean p 0.47 → bias −0.13 > 0.10) | test setup relaxes the gate only to create an incumbent; the gate itself is unchanged |
