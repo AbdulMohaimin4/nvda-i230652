@@ -1,0 +1,2 @@
+{"action": "PROMOTE", "previous_version": null, "sha256": "a8dbad335281ec233fc1aa9ad14c8d48a9525dde76b9f90aed27dfa4c779e457", "ts": "2026-12-05T06:47:25Z", "version": "nvda-v1"}
+{"action": "PROMOTE", "previous_version": "nvda-v1", "sha256": "35e4501fffec91fe0918215112f1a4c61e168d83ba27ef90aef2dce7f4ea53a9", "ts": "2026-12-05T06:47:34Z", "version": "nvda-v2"}
