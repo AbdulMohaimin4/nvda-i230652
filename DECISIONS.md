@@ -187,3 +187,62 @@ labelled data with the same frozen hyperparameters, so the most recent sessions 
 |---|---|---|
 | Synthetic volume-shift test did not detect a 6× shift | the synthetic fixture draws volumes uniformly at random (far noisier than real volume), and a 20-session z-score absorbs a level shift within ~20 sessions | probed a 60-session z-score: stronger on synthetic data but 16.5 % alert rate on real history → kept z20; moved the test to real history + bootstrapped continuation, matching the calibration |
 | Retrain test setup was "rejected" | the gate correctly rejected a synthetic model (holdout UP rate 0.60 vs mean p 0.47 → bias −0.13 > 0.10) | test setup relaxes the gate only to create an incumbent; the gate itself is unchanged |
+
+## 5. Central API client and local mock server
+
+### 5.1 Client (`src/nvda/agent/client.py`)
+* One small class wraps every central call. Base URL is configured without `/v1`; every request carries
+  `Authorization: Bearer …`; POST bodies carry `Content-Type: application/json`. The token never appears in
+  `repr`, logs or attempt records.
+* **Offline isolation by construction:** `MarketClient.from_settings` refuses offline mode, so no offline
+  code path can obtain an object able to reach a central URL. Replay without URL/token/session fails with
+  a `ConfigError` naming the missing variables.
+* `GET /v1/bars` keeps the **raw response bytes** so the agent can archive the snapshot exactly as
+  received; bars are passed on untouched (validation is the agent's job, malformed rows included).
+  Unknown response keys are ignored; only documented fields are read.
+* **Error classes follow the contract:** 401/403 `AuthError` (configuration, never retried),
+  409 `ConflictError` (closed/stale/conflict, never retried), 413/422/other 4xx `ContractError` (our bug,
+  never retried), 429/503/5xx/transport/non-JSON `TransientError` (retried).
+* **Retries send identical bytes.** The envelope is serialised once (`allow_nan=False`, so a NaN can never
+  leave the process) and the same bytes are re-sent. Retries back off 0.5 s → 8 s, use `Retry-After` when
+  given (seconds or HTTP-date), and stop when the next attempt could not finish 1 s before the deadline.
+  A 2xx without a `receipt_id` is never counted as accepted. 200 (identical retry) is accepted and flagged
+  `replayed`.
+* **Server time is authoritative:** the offset to the server `Date` header is tracked (only if > 1 s,
+  the header's resolution) and deadlines are compared with estimated server time.
+* Every attempt is reported through an `on_attempt` callback with the fields `predictions.jsonl` /
+  `agent_receipts.jsonl` need (attempt_no, timestamp, http_status or null, receipt, error).
+* Evidence envelopes over 64 KiB are refused locally instead of spending a request on a 413.
+* GETs are single attempts: the poll loop simply polls again at the advertised interval, which is the
+  retry for reads.
+
+### 5.2 Mock server (`mock_server/`)
+* Standalone FastAPI app (standard library + FastAPI only; it does not import the agent) so it tests the
+  contract, not our own assumptions shared through code.
+* Phase machine WAITING → (OPEN i → CLOSED i)×N → FINISHED, on the clock (`MOCK_AUTO_ADVANCE=1`) or by
+  `POST /admin/advance`. WAITING serves the development CSV with null event fields; FINISHED returns null
+  event/next_session/deadline, the final target-day bar and an `evidence_deadline_utc`.
+* Replay bars continue after 2018-02-07 as a seeded random walk with drift, volatility and volume taken
+  from the last 250 real rows, on business days; `next_session` comes from the server.
+* Server-side checks mirror the contract: bearer token (401), roll/session identity (403), event must be
+  OPEN and before its deadline (409), idempotency on (session, roll, event) and (session, roll,
+  evidence_id) → 201 / 200 original receipt / 409, full schema validation (422: probability range,
+  direction consistency, null data hash only for INVALID_DATA, trained_through ≤ as_of …), 413 above
+  64 KiB, evidence after its cutoff → 409.
+* **Scenarios** (`MOCK_SCENARIOS="3:null_close,5:vol_shift+volume_shift"`): malformed newest bar
+  (`null_close`, `string_close`, `negative_volume`, `bad_ohlc`, `duplicate_date`, `missing_field`) repaired
+  on the next release; `vol_shift` (σ×3), `volume_shift` (×4), `trend_shift` (+1 %/day) from an event
+  onwards; `stale_bars` (first `/v1/bars` of an event returns the previous event, i.e. the event changed
+  between `/session` and `/bars`). Transient failures: random (`MOCK_FLAKY="503:0.1,429:0.05"`) or
+  deterministic (`POST /admin/fail-next`); 429 carries `Retry-After: 1`.
+* `GET /admin/state` reports accepted records, truth for matured events, missed events and evidence by
+  action, which is useful for the end-to-end demo later.
+* Rejected alternative: generating replay bars by resampling real history. A seeded parametric walk makes
+  the shift scenarios exact and reproducible, and the drift calibration already used real-history
+  bootstraps.
+
+### 5.3 Debugging log
+| Problem | Cause | Fix |
+|---|---|---|
+| Event deadline wrong after a manual advance (found in review before tests) | deadline was reconstructed from the CLOSED step's start minus the window, which only holds when phases advance on the clock | store the OPEN time explicitly and derive the deadline from it |
+| Mock Dockerfile not built | Docker Desktop WSL integration still off (`docker` not reachable from WSL) | Dockerfile written; built and committed in step 8 when Docker is available |
