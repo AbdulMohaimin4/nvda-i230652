@@ -61,3 +61,30 @@ def test_archive_is_immutable(tmp_path):
     assert archive_snapshot(tmp_path, "demo-01", "evt-7", b'{"a":1}') == p1
     p2 = archive_snapshot(tmp_path, "demo-01", "evt-7", b'{"a":2}')
     assert p2 != p1 and p1.read_bytes() == b'{"a":1}'
+
+
+def test_concurrent_writers_on_one_database_do_not_fail(tmp_path):
+    """Regression: a deferred BEGIN failed at once with 'database is locked' when another
+    connection wrote between its read and its write (seen live: agent thread vs evidence outbox)."""
+    import threading
+
+    db = tmp_path / "state.db"
+    stores = [HistoryStore(db), HistoryStore(db)]
+    errors = []
+
+    def writer(store, offset):
+        try:
+            for i in range(60):
+                close = 100.0 + offset + i * 0.01
+                rows = [{"date": f"2018-03-{d:02d}", "open": close, "high": close + 1, "low": close - 1,
+                         "close": close, "volume": 1000 + i} for d in range(1, 29)]
+                store.apply_snapshot(validate_snapshot(rows), f"w{offset}")
+        except Exception as exc:  # noqa: BLE001
+            errors.append(exc)
+
+    threads = [threading.Thread(target=writer, args=(s, k)) for k, s in enumerate(stores)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert errors == [] and stores[0].count() == 28

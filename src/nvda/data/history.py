@@ -21,7 +21,7 @@ class HistoryStore:
     def __init__(self, db_path: Path):
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None)
+        self._db = sqlite3.connect(str(db_path), check_same_thread=False, isolation_level=None, timeout=30)
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(
             "CREATE TABLE IF NOT EXISTS bars (date TEXT PRIMARY KEY, bar TEXT NOT NULL, source TEXT NOT NULL)")
@@ -33,7 +33,9 @@ class HistoryStore:
         """Merge a validated snapshot. Returns what changed, for the agent trace."""
         added, corrected = [], []
         with self._lock:
-            self._db.execute("BEGIN")
+            # IMMEDIATE takes the write lock up front: a deferred transaction that reads first cannot wait
+            # for another writer (SQLite returns "database is locked" at once instead of retrying).
+            self._db.execute("BEGIN IMMEDIATE")
             try:
                 for d, bar in report.valid.items():
                     row = self._db.execute("SELECT bar FROM bars WHERE date=?", (d,)).fetchone()
