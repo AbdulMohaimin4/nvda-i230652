@@ -57,3 +57,16 @@ def test_token_not_in_repr(env):
 def test_invalid_mode_rejected(env):
     with pytest.raises(ConfigError):
         env(DATA_MODE="live")
+
+
+def test_packaged_dataset_used_only_when_nothing_is_mounted(env, tmp_path, monkeypatch):
+    packaged = tmp_path / "packaged.csv"
+    packaged.write_text("date,open,high,low,close,volume\n")
+    monkeypatch.setenv("DATASET_FALLBACK", str(packaged))
+    missing = env(DATASET_PATH=str(tmp_path / "missing.csv"))
+    assert missing.dataset_file == packaged
+    mounted = tmp_path / "mounted.csv"
+    mounted.write_text("date,open,high,low,close,volume\n")
+    assert env(DATASET_PATH=str(mounted)).dataset_file == mounted
+    monkeypatch.delenv("DATASET_FALLBACK")
+    assert env(DATASET_PATH=str(tmp_path / "missing.csv")).dataset_file == tmp_path / "missing.csv"

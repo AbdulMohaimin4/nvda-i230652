@@ -194,7 +194,7 @@ class Agent:
         if self.registry.current() is not None:
             write_manifest(self.registry, self.settings.evidence_path)
             return
-        path = self.settings.dataset_path
+        path = self.settings.dataset_file
         if not Path(path).exists():
             self.evidence.event("ERROR", "DATASET_MISSING", {"dataset_path": str(path),
                                                              "fallback": self.registry.baseline().version})
@@ -212,8 +212,8 @@ class Agent:
 
     def offline_prediction(self) -> dict:
         """Local-only decision for the last CSV date (never submitted anywhere)."""
-        rows_report = load_csv_frame(self.settings.dataset_path)[1] if Path(self.settings.dataset_path).exists() \
-            else None
+        path = self.settings.dataset_file
+        rows_report = load_csv_frame(path)[1] if Path(path).exists() else None
         if rows_report is not None:
             self.history.apply_snapshot(rows_report, "dataset")
         df = bars_to_frame(self.history.bars())

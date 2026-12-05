@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         df = bars_to_frame(history.bars())
         data_source, dvc_md5 = f"state-store:{settings.state_db}", None
     else:
-        path = args.data or settings.dataset_path
+        path = args.data or settings.dataset_file
         df, report = load_csv_frame(path)
         if report.n_invalid:
             logging.warning("dataset has %d invalid rows (excluded): %s", report.n_invalid, report.invalid[:5])

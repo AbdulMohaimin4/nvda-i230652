@@ -34,6 +34,14 @@ class Settings:
     mlflow_tracking_uri: str
     slack_webhook_configured: bool
     raw_overrides: dict = field(default_factory=dict)
+    dataset_fallback: Path | None = None   # copy baked into the image (same DVC md5), see Dockerfile
+
+    @property
+    def dataset_file(self) -> Path:
+        """DATASET_PATH, or the image's packaged copy of the same DVC version if nothing is mounted there."""
+        if not self.dataset_path.exists() and self.dataset_fallback is not None and self.dataset_fallback.exists():
+            return self.dataset_fallback
+        return self.dataset_path
 
     @property
     def is_replay(self) -> bool:
@@ -101,4 +109,5 @@ def load_settings() -> Settings:
         mlflow_tracking_uri=_env("MLFLOW_TRACKING_URI"),
         slack_webhook_configured=bool(_env("SLACK_WEBHOOK_URL")),
         raw_overrides=overrides,
+        dataset_fallback=Path(_env("DATASET_FALLBACK")) if _env("DATASET_FALLBACK") else None,
     )
